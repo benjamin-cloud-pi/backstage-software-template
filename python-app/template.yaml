@@ -1,0 +1,152 @@
+apiVersion: scaffolder.backstage.io/v1beta3
+kind: Template
+metadata:
+  name: flask-service
+  title: Flask Service (Docker + Helm + Argo CD)
+  description: |
+    Crea un servicio REST en Flask con el mismo stack que Platform API: 
+    Dockerfile multi-stage sobre Alpine con usuario no-root, test con pytest, 
+    CI en Github Actions que publica la imagen a Docker Hub y hace write-back
+    de tag al values.yaml, chart de Helm y una Application de Argo CD. Incluye TechDocs y 
+    el catalog-info.yaml ya registrado
+  tags:
+  - python
+  - flask
+  - docker
+  - kubernetes
+  - helm
+  - argocd
+
+spec:
+  owner: group:default/platform-team
+  type: service
+
+  parameters:
+  - title: El servicio
+    required:
+    - name
+    - owner
+    properties:
+      name:
+        title: Nombre
+        type: string
+        description: >-
+          Identificador del componente. Se usa para el repo, el chart, el release de Helm y la Application de Argo CD.
+        pattern: '^[a-z0-9]([-a-z0-9]*[a-z0-9])?$'
+        ui:autofocus: true
+        ui:help: 'Minúsculas, números y guiones. Por ejemplo: orders-api'
+      description:
+        title: Descripcion
+        type: string
+        description: Una linea sobre que hace el servicio
+      owner:
+        title: Equipo dueño
+        type: string
+        description: Grupo responsable del servicio
+        ui:field: EntityPicker
+        ui:options:
+          allowedKinds:
+          - Group
+          catalogFilter:
+            kind: [ Group ]
+      system:
+        title: System
+        type: string
+        description: System del catalogo al que pertenece
+        default: system:default/platform
+        ui:field: EntityPicker
+        ui:options:
+          allowedKinds:
+          - System
+          catalogFilter:
+            kind: [ System ]
+
+  - title: Runtime y despliegue
+    required:
+    - dockerhubUser
+    - namespace
+    properties:
+      pythonVersion:
+        title: Versión de Python
+        type: string
+        default: '3.12'
+        enum: [ '3.12', '3.11', '3.10' ]
+      port:
+        title: Puerto
+        type: integer
+        default: 5000
+        description: Puerto que expone gunicorn dentro del contenedor
+      dockerhubUser:
+        title: Usuario de Docker Hub
+        type: string
+        default: benjjj12
+        description: >-
+          Namespace de la imagen. El workflow lo lee de la variable de repo DOCKERHUB_USERNAME; este valor solo alimenta el values.yaml inicial.
+      namespace:
+        title: Namespace de Kubernetes
+        type: string
+        default: platform
+      replicaCount:
+        title: Réplicas
+        type: integer
+        default: 2
+        minimum: 1
+        maximum: 10
+
+  - title: Repositorio
+    required:
+    - repoUrl
+    properties:
+      repoUrl:
+        title: Repositorio destino
+        type: string
+        ui:field: RepoUrlPicker
+        ui:options:
+          allowedHosts:
+          - github.com
+          allowedOwners:
+          - benjamin-cloud-pi
+
+  steps:
+  - id: fetch
+    name: Generar el esqueleto del servicio
+    action: fetch:template
+    input:
+      url: ./skeleton
+      values:
+        name: ${{ parameters.name }}
+        description: ${{ parameters.description }}
+        owner: ${{ parameters.owner }}
+        system: ${{ parameters.system }}
+        pythonVersion: ${{ parameters.pythonVersion }}
+        port: ${{ parameters.port }}
+        dockerhubUser: ${{ parameters.dockerhubUser }}
+        namespace: ${{ parameters.namespace }}
+        replicaCount: ${{ parameters.replicaCount }}
+        repoUrl: ${{ parameters.repoUrl }}
+        destinationRepo: ${{ parameters.name }}
+
+  - id: publish
+    name: Crear el repositorio en GitHub
+    action: publish:github
+    input:
+      repoUrl: ${{ parameters.repoUrl }}
+      description: ${{ parameters.description }}
+      defaultBranch: main
+      repoVisibility: public
+      protectDefaultBranch: false
+
+  - id: register
+    name: Registrar en el catálogo
+    action: catalog:register
+    input:
+      repoContentsUrl: ${{ steps.publish.output.repoContentsUrl }}
+      catalogInfoPath: /catalog-info.yaml
+
+  output:
+    links:
+    - title: Repositorio
+      url: ${{ steps.publish.output.remoteUrl }}
+    - title: Ver en el catálogo
+      icon: catalog
+      entityRef: ${{ steps.register.output.entityRef }}
