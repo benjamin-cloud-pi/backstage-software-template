@@ -112,7 +112,7 @@ spec:
     name: Generar el esqueleto del servicio
     action: fetch:template
     input:
-      url: ./skeleton
+      url: ./template/skeleton
       values:
         name: ${{ parameters.name }}
         description: ${{ parameters.description }}
